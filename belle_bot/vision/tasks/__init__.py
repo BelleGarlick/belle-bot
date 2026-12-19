@@ -1,1 +1,1 @@
-from . import bounding_boxes, decoder, encoder, language, segmentation
+from . import bounding_boxes, depth, segmentation, encoder, face_detection

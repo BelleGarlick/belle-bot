@@ -28,17 +28,13 @@ class VisionEncoderDatasetCreationConfig(BaseModel):
 
 class VisionEncoderDatasetImputerConfig(BaseModel):
 
-    houston: HoustonConfig = HoustonConfig()
-
     mask: VisionEncoderDatasetCreationMaskConfig = VisionEncoderDatasetCreationMaskConfig()
 
     max_partition_size: int = Field(100_000, description="The max number of items per dataset item.")
 
-    path: str = Field("train-%06d.tar", description="The output file path where the dataset will be created")
+    input_path: str = Field("train-{000000..000001}.tar", description="The input file path where the dataset to be imputed comes from")
 
-    frequency_map: str | None = Field(None, description="If given, items will be downsampled based on the frequency of their cosine similar neighbours. Doing so allows us to downsample similar frames.")
-
-    subset: Literal["train", "test"] = Field("train", description="Which split of data to create..")
+    output_path: str = Field("train-%06d.tar", description="The output file path where the imputed dataset will be created")
 
 
 class VisionEncoderTrainingConfig(BaseModel):
