@@ -46,10 +46,7 @@ def impute_dataset(config):
     with (
         wds.ShardWriter(config.output_path, maxcount=config.max_partition_size) as writer
     ):
-        for i, item in enumerate(tqdm(dataset, total=5_000)):
-            if i > 5_000:
-                break
-
+        for i, item in enumerate(tqdm(dataset)):
             main_image_bytes = io.BytesIO(item['rgb'])
             raw_main_image = np.array(Image.open(main_image_bytes))
 
