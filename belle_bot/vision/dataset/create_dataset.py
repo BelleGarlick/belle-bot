@@ -3,19 +3,18 @@ import json
 from typing import Literal
 
 import random
-import multiprocessing as mp
-from functools import partial
 
-import numpy as np
-import opensimplex
 import webdataset as wds
 from tqdm import tqdm
 
 from belle_bot.utils.cli import clpy
-from belle_bot.vision.config.vision_encoder_dataset_creation_config import VisionEncoderDatasetCreationConfig
+from belle_bot.vision.config import VisionEncoderDatasetCreationConfig
 from houston.client.py import replays
 
-# todo upload the dataset to houston once done
+# TODO
+#  choose a different aspect ratio rather than making everything square
+#  upload the dataset to houston once done
+#  remove the downsampling from in here and just do the downsampler
 
 config = clpy.parse_cli_args(VisionEncoderDatasetCreationConfig())
 clpy.print_values(config)
@@ -35,41 +34,8 @@ def get_replay_ids(subset: Literal["train", "test"] | None):
     return sorted([x["replay_id"] for x in replay_ids])
 
 
-def generate_single_mask(idx, size):
-    gen = opensimplex.OpenSimplex(seed=idx)
-    x_idxs = np.arange(size)
-    y_idxs = np.arange(size)
-
-    low_freq = gen.noise2array(x=x_idxs / 200,
-                               y=y_idxs / 200) * 0.8
-    high_freq = gen.noise2array(x=size + x_idxs / 30,
-                                y=size + y_idxs / 30) * 0.2
-
-    total_noise = ((low_freq + high_freq) + 1) / 2
-    mask = np.zeros((size, size), dtype=np.uint8)
-    mask[total_noise > 0.65] = 1
-    return mask
-
-
-def create_masks(config: VisionEncoderDatasetCreationConfig):
-    if not config.mask:
-        return None
-
-    print(f"Generating {config.mask.count} masks using {mp.cpu_count()} processes...")
-
-    with mp.Pool(processes=mp.cpu_count()) as pool:
-        func = partial(generate_single_mask, size=config.mask.size)
-        masks = list(tqdm(pool.imap(func, range(config.mask.count)), total=config.mask.count, desc="Generating masks"))
-
-    print("Finished generating masks")
-
-    return np.array(masks, dtype=np.uint8)
-
-
 def create_dataset(shuffle=True):
     replay_ids = get_replay_ids(config.subset)
-
-    masks = create_masks(config)
 
     # todo at somepoint this may cause memory to grow too large.
     #  at which point we will need to create numerous dataset files
@@ -88,8 +54,8 @@ def create_dataset(shuffle=True):
         lines = replay_file.split("\n")
 
         frame_idx = 0
-        for line in lines:
-            print(f"\r{config.subset} Reading {replay_idx}/{len(replay_ids)} {replay_id}", end="")
+        for lidx, line in enumerate(lines):
+            print(f"\r{config.subset} Reading {replay_idx+1} ({lidx})/{len(replay_ids)} {replay_id}", end="")
 
             split_tokens = line.split(",")
             if len(split_tokens) < 3:
@@ -103,13 +69,15 @@ def create_dataset(shuffle=True):
                 key = f"{replay_id}/{frame_idx}"
 
                 likelihood = 1 / frequency_map.get(key, 1)
+
+                # If selected, then add the item to the dataset
                 if random.random() <= likelihood:
                     all_items.append({
                         "key": key,
                         "replay_id": replay_id,
                         "timestamp": timestamp,
                         "rgb": data['rgb'],
-                        "depth": data['depth']
+                        "depth": data['depth'],
                     })
                 else:
                     skipped_frames += 1
@@ -141,16 +109,6 @@ def create_dataset(shuffle=True):
                     "timestamp": item['timestamp'],
                 },
             }
-
-            if masks is not None and masks > 0:
-                mask_idx = random.randint(0, len(masks) - 1)
-                mask = masks[mask_idx]
-                
-                # Randomly rotate the mask
-                rotation_k = random.randint(0, 3)
-                mask = np.rot90(mask, k=rotation_k)
-                
-                data_to_write["depth_mask"] = mask.tobytes()
 
             writer.write(data_to_write)
     print()
