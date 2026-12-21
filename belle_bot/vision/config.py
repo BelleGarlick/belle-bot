@@ -43,11 +43,11 @@ class VisionEncoderTrainingConfig(BaseModel):
 
     houston: HoustonConfig = HoustonConfig()
 
-    training_path: str = Field(..., description="Path to training data")
+    training_path: str = Field("", description="Path to training data")
 
-    testing_path: str = Field(..., description="Path to testing data")
+    testing_path: str = Field("", description="Path to testing data")
 
-    task: str = Field(description="The name of the task to train. depth, segmentation, object_detection and face_detection.")
+    task: str = Field("", description="The name of the task to train. depth, segmentation, object_detection and face_detection.")
 
     # Save the model weights every 50_000 steps
     render_image_every_n_steps: int = Field(50_000, description="Render images every 50_000 steps")
