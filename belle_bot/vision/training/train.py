@@ -1,94 +1,77 @@
 import math
 import torch
 
-from belle_bot.vision.training.metric_logger import MetricLogger
-
-torch.autograd.set_detect_anomaly(True)
-from contextlib import nullcontext
+from belle_bot.utils.ml.metrics_logger import MetricLogger
+from belle_bot.vision.training import dataloader
 
 import mlflow
 import numpy as np
 
-from belle_bot.mapping.positioning.config.positioning_config import MlFlowConfig
 from belle_bot.utils.cli import clpy
-from belle_bot.vision.config.vision_encoder_training_config import VisionEncoderTrainingConfig
 import belle_bot.vision.tasks as tasks
 from belle_bot.vision.tasks.utils.models import VisualCortexStepArgs
-from belle_bot.vision.training import dataloader
-from belle_bot.vision.training.renderer import render_training_progress
+from belle_bot.mapping.positioning.config.positioning_config import MlFlowConfig
+from belle_bot.vision.config import VisionEncoderTrainingConfig
 
 DEVICE = torch.device('mps' if torch.backends.mps.is_available() else ('cuda' if torch.cuda.is_available() else 'cpu'))
 
 # todo clean up the old data loaders
-# todo allow for language training
 # todo clean up the training perform steps
+# todo add in facial recognition, need to somehow create a seperate dataset of sorts or maybe a new small model entirely seperate to this with its own dataset
+# todo allternatively, we crop the latents at the point it's preserved at and have it learn the embedding direction
+# todo perhaps to fit it in with the existing traing method and loop we crop the latents and select all faces in the image to extract the batch
+#  fiting it in with the existing loop shouldn't be tooo hard
 
 # Dataset setup
 # train_path = str("/run/media/belle/Houston/datasets/vision-encoder/v1/train-{000000..000036}.tar")
 # test_path = str("/run/media/belle/Houston/datasets/vision-encoder/v1/test-{000000..000007}.tar")
 
 config = clpy.parse_cli_args(VisionEncoderTrainingConfig(
-    training_path="/Users/belle/Developer/belle-bot/belle_bot/vision/training/distillation-test-{000000..000001}.tar",
-    testing_path="/Users/belle/Developer/belle-bot/belle_bot/vision/training/distillation-test-{000000..000001}.tar",
-    mlflow=MlFlowConfig(
-        enabled=False
-    ),
-    eval_every_n_steps=500,
+    training_path="/Users/belle/Developer/belle-bot/belle_bot/vision/dataset/train-3-000000-imputed.tar",
+    testing_path="/Users/belle/Developer/belle-bot/belle_bot/vision/dataset/train-3-000001-imputed.tar",
+    # testing_path="/Users/belle/Developer/belle-bot/belle_bot/vision/training/distillation-test-{000000..000001}.tar",
+    mlflow=MlFlowConfig(enabled=False),
+    eval_every_n_steps=50,
+    # eval_every_n_steps=1000,
+    # render_image_every_n_steps=1,
     max_val_steps=100,
-    micro_batch_size=4
+    max_steps=200_000,
+    mini_batch_size=16,
+    task="depth",
 ))
 
+
 tasks = {
-    "encoder": tasks.encoder.get_task_definition(config, DEVICE),
-    "decoder": tasks.decoder.get_task_definition(config, DEVICE),
-    "segmentation": tasks.segmentation.get_task_definition(config, DEVICE),
-    "bounding_boxes": tasks.bounding_boxes.get_task_definition(config, DEVICE),
-    # "language": tasks.language.get_task_definition(config, DEVICE),
+    "depth": tasks.depth.get_task_definition(DEVICE),
+    "segmentation": tasks.segmentation.get_task_definition(DEVICE),
+    "object_detection": tasks.bounding_boxes.get_task_definition(DEVICE),
+    "face_detection": tasks.face_detection.get_task_definition(DEVICE),
 }
 
+task = tasks[config.task]
 
-all_models = [x.model for x in tasks.values()]
-active_tasks = ["decoder", "segmentation", "bounding_boxes"]
-print("active_tasks:", active_tasks)
-
+# task.model.load_state_dict(torch.load(f"visual_cortex_v1_{task_name}.pt"))
+# todo have a way to specify which datums are included to speed it up
 training_set, testing_set = dataloader.load_dataset(config, DEVICE)
 
-# Create joint optimiser for all model's parameters
-encoder_params = tasks['encoder'].model.parameters()
-decoder_params = []
-for task_name, task_def in tasks.items():
-    if task_name != 'encoder':
-        decoder_params.extend(task_def.model.parameters())
-
-optimizer = torch.optim.AdamW([
-    {'params': encoder_params, 'lr': config.learning_rate * config.encoder_learning_rate_factor, 'base_lr': config.learning_rate * config.encoder_learning_rate_factor},
-    {'params': decoder_params, 'lr': config.learning_rate, 'base_lr': config.learning_rate}
-])
-model_params = list(tasks['encoder'].model.parameters()) + decoder_params
-
-
-def is_on_step(step, mod):
-    items = list(range(step + 1, step + config.micro_batch_size + 1))
-    items = [x % mod for x in items]
-    return 0 in items
+optimizer = torch.optim.AdamW(params=task.model.parameters(), weight_decay=0.01)
 
 
 if __name__ == "__main__":
     best_val_loss = math.inf
 
-    logger = MetricLogger(deque_length=1000)
+    logger = MetricLogger()
 
     if config.mlflow.enabled:
         mlflow.set_tracking_uri(config.mlflow.endpoint)
-        mlflow.set_experiment("vision-encoder")
-        mlflow_run = mlflow.start_run(run_name=config.mlflow.experiment_name)
-    else:
-        mlflow_run = nullcontext()
+    mlflow.set_experiment(f"vision/{config.task}")
+    mlflow_run = mlflow.start_run(run_name=config.mlflow.experiment_name)
 
-    def update_learning_rate(percentage_remaining):
-        scale = math.pow(percentage_remaining, config.learning_rate_gamma)
+    def update_learning_rate(percentage_complete):
+        scale = (math.cos(math.pi * percentage_complete) + 1) / 2
+
         for g in optimizer.param_groups:
-            g['lr'] = g['base_lr'] * scale
+            g['lr'] = config.learning_rate * scale
 
         return config.learning_rate * scale
 
@@ -97,117 +80,79 @@ if __name__ == "__main__":
             mlflow.log_params(clpy.to_dict(config))
             # todo log the training command that would allow for this config
 
-        for step in range(0, config.max_steps, config.micro_batch_size):
-            for model in all_models: model.train()
-
-            percentage_complete = step / config.max_steps
-            percentage_remaining = 1 - percentage_complete
+        for step in range(config.max_steps):
+            task.model.train()
 
             # scale the learning rate through training
-            lr = update_learning_rate(percentage_remaining)
-
-            loss = torch.zeros(1).to(DEVICE)
-            step_metrics = {}
-
-            # todo run encoder once here
-            # todo have way for frozen stuff and only fine tuning a head
+            percentage_complete = step / config.max_steps
+            lr = update_learning_rate(percentage_complete)
 
             batch = next(training_set)
 
-            latent_encoding, mu, logvar = tasks['encoder'].model(batch['input'].to(DEVICE))
-
-            for task in active_tasks:
-                current_task = tasks[task]
-
-                task_loss = current_task.perform_step(
-                    VisualCortexStepArgs(
-                        config=config,
-                        batch=(latent_encoding, batch[task]),
-                        model=current_task.model,
-                        percentage_complete=percentage_complete,
-                        device=DEVICE,
-                    )
+            task_loss = task.perform_step(
+                VisualCortexStepArgs(
+                    config=config,
+                    batch=batch,
+                    model=task.model,
+                    percentage_complete=percentage_complete,
+                    device=DEVICE,
                 )
-
-                # Add all metrics to the step_results
-                loss += task_loss['loss'] / len(active_tasks)
-                for key, value in task_loss.items():
-                    step_metrics[task + "_" + key] = value
-
-            # KL Annealing: start at 0, increase to 1
-            logvar_clamped = logvar.clamp(-20, 20)
-            kl_loss = -0.5 * torch.mean(1 + logvar_clamped - mu.pow(2) - logvar_clamped.exp())
-            kl_beta = percentage_complete * config.kl_annealing
-            kl_loss = kl_loss * kl_beta
-            step_metrics['kl_loss'] = kl_loss
-            loss += kl_loss
+            )
 
             # Train the model
-            loss.backward()
-            step_metrics['loss'] = loss.item()
-            torch.nn.utils.clip_grad_norm_(model_params, max_norm=0.5)
+            task_loss['loss'].backward()
+            task_loss['loss'] = task_loss['loss'].item()
+            torch.nn.utils.clip_grad_norm_(task.model.parameters(), max_norm=0.5)
 
-            logger.log(step_metrics)
+            logger.log(task_loss)
             logger.write_training_metrics(step)
 
-            # If we're on a mini batch step, train the model.
-            # Allows for gradient accumulation
-            if is_on_step(step, config.mini_batch_size):
+            # Train the model with gradient accumulation for smoother loss
+            # curves and generalised training
+            if (step + 1) % config.grad_accumulation_steps == 0:
                 optimizer.step()
                 optimizer.zero_grad()
 
             # Validation
-            if is_on_step(step, config.eval_every_n_steps):
-                for model in all_models: model.eval()
+            if (step + 1) % config.eval_every_n_steps == 0:
+                task.model.eval()
 
                 with torch.no_grad():
-                    for val_step in range(config.max_val_steps):
-                        val_loss = torch.zeros(1).to(DEVICE)
-                        val_step_metrics = {}
-
+                    for val_step in range(0, config.max_val_steps, config.mini_batch_size):
                         batch = next(testing_set)
-                        for task in active_tasks:
-                            current_task = tasks[task]
 
-                            latent_encoding, mu, logvar = tasks['encoder'].model(batch['input'].to(DEVICE))
-                            task_loss = current_task.perform_step(
-                                VisualCortexStepArgs(
-                                    config=config,
-                                    batch=(mu, batch[task]),
-                                    model=current_task.model,
-                                    percentage_complete=percentage_complete,
-                                    device=DEVICE,
-                                )
+                        task_loss = task.perform_step(
+                            VisualCortexStepArgs(
+                                config=config,
+                                batch=batch,
+                                model=task.model,
+                                percentage_complete=percentage_complete,
+                                device=DEVICE,
                             )
+                        )
 
-                            # Add all metrics to the step_results
-                            val_loss += task_loss['loss'] / len(active_tasks)
-                            for key, value in task_loss.items():
-                                if isinstance(value, torch.Tensor): value = value.item()
-                                val_step_metrics['val_' + task + "_" + key] = value
+                        # Add all metrics to the step_results
+                        val_loss_items = {}
+                        for key, value in task_loss.items():
+                            if isinstance(value, torch.Tensor): value = value.item()
+                            val_loss_items['val_' + key] = value
 
-                        val_step_metrics['val_loss'] = val_loss.item()
-
-                        logger.log(val_step_metrics)
-                        print(f"\rValidating. Items: {val_step * config.micro_batch_size}", end="")
+                        logger.log(val_loss_items)
+                        print(f"\rValidating. Items: {val_step * config.mini_batch_size}", end="")
 
                     logger.write_validation_metrics(step + 1)
 
-                    render_training_progress(
-                        tasks=tasks,
+                    task.render(
+                        model=task.model,
                         test_dl=testing_set,
                         device=DEVICE,
                     )
 
                 # Save model if validation loss improves
-                # todo this wont work if you're not trainnig the decoder
-                #  need a way to workout how to do it. since this wont work for bounding_boxes
-                current_step_loss = np.mean(val_step_metrics['val_loss'])
+                current_step_loss = np.mean(val_loss_items['val_loss'])
                 if current_step_loss < best_val_loss:
                     best_val_loss = current_step_loss
-
-                    for task in tasks:
-                        torch.save(tasks[task].model.state_dict(), f"visual_cortex_v2b2_{task}.pt")
+                    torch.save(task.model.state_dict(), f"vision_{config.task}_v1.pt")
 
                 # Log the metrics if enabled
                 if config.mlflow.enabled:
@@ -216,11 +161,15 @@ if __name__ == "__main__":
                         "lr": optimizer.param_groups[0]["lr"],
                     }, step=step + 1)
 
+                logger.empty()
+
             # Render images if the step % is reached
-            if is_on_step(step, config.render_image_every_n_steps):
+            if ((step + 1) % config.render_image_every_n_steps) == 0 and config.mlflow.enabled:
+                task.model.eval()
                 mlflow.log_image(
-                    render_training_progress(
-                        tasks=tasks,
+                    key='image',
+                    image=task.render(
+                        model=task.model,
                         test_dl=testing_set,
                         device=DEVICE,
                     ),
