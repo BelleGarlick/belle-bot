@@ -47,11 +47,13 @@ class VisionEncoderTrainingConfig(BaseModel):
 
     testing_path: str = Field(..., description="Path to testing data")
 
+    task: str = Field(description="The name of the task to train. depth, segmentation, object_detection and face_detection.")
+
     # Save the model weights every 50_000 steps
     render_image_every_n_steps: int = Field(50_000, description="Render images every 50_000 steps")
 
     # Eval the model weights every 50_000 steps
-    eval_every_n_steps: int = Field(10_000, description="Eval the model every 10_000 steps")
+    eval_every_n_steps: int = Field(50_000, description="Eval the model every 10_000 steps")
 
     # max number of training steps
     max_steps: int = Field(1_000_000, description="max number of training steps")
