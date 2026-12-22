@@ -68,11 +68,6 @@ def extract_decoder_output(data, apply_depth_mask=True):
     }
 
 
-def filter_has_faces(data):
-    faces = json.loads(data['faces'].decode("utf"))
-    return len(faces) > 0
-
-
 def to_tensor(samples):
     joint = {}
 
@@ -108,7 +103,6 @@ def load_dataset(config: VisionEncoderTrainingConfig, device):
     train_dataset = (
         wds.WebDataset(config.training_path, resampled=True)
         .shuffle(10000)
-        .select(filter_has_faces)
         .map(extract_decoder_output_train)
         .batched(config.mini_batch_size, collation_fn=to_tensor)
     )

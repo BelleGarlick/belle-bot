@@ -37,6 +37,15 @@ class VisionEncoderDatasetImputerConfig(BaseModel):
     output_path: str = Field("train-%06d.tar", description="The output file path where the imputed dataset will be created")
 
 
+class VisionEncoderDatasetFaceFilterConfig(BaseModel):
+
+    input_path: str = Field("train-{000000..000001}.tar", description="The input file path where the dataset to be filtered comes from")
+
+    output_path: str = Field("train-%06d.tar", description="The output file path with a dataset containing only faces")
+
+    max_partition_size: int = Field(100_000, description="The max number of items per dataset item.")
+
+
 class VisionEncoderTrainingConfig(BaseModel):
 
     mlflow: MlFlowConfig = MlFlowConfig()
