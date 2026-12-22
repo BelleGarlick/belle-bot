@@ -190,7 +190,7 @@ def create_dataset(shuffle=True):
 
             writers['depth'].write({
                 **common,
-                "depth": depth_bytes.tobytes(),
+                "depth": depth_bytes,
                 "depth_mask": mask.tobytes(),
             })
 
