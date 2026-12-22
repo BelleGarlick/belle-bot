@@ -261,7 +261,7 @@ def create_masks(config: VisionEncoderDatasetCreationConfig):
     print(f"Generating {config.depth_masking.count} masks using {mp.cpu_count()} processes...")
 
     with mp.Pool(processes=mp.cpu_count()) as pool:
-        func = partial(generate_single_mask, size=config.mask.size)
+        func = partial(generate_single_mask, size=config.depth_masking.size)
         masks = list(tqdm(pool.imap(func, range(config.depth_masking.count)), total=config.depth_masking.count, desc="Generating masks"))
 
     print("Finished generating masks")
