@@ -49,7 +49,7 @@ def get_replay_ids(subset: Literal["train", "test"] | None):
         tags=filter
     )['replays']
 
-    return sorted([x["replay_id"] for x in replay_ids[:1]])
+    return sorted([x["replay_id"] for x in replay_ids])
 
 
 def create_dataset(shuffle=True):
