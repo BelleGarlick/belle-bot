@@ -8,9 +8,9 @@ from houston.client.py.config import HoustonConfig
 
 class VisionEncoderDatasetCreationMaskConfig(BaseModel):
 
-    count: int = Field(100, description="The number of masks to create which images sample from. 0 disables mask generation.")
+    count: int = Field(1000, description="The number of masks to create which images sample from. 0 disables mask generation.")
 
-    size: int = Field(512, description="The size of each mask.")
+    size: int = Field(256, description="The size of each mask.")
 
 
 class VisionEncoderDatasetCreationConfig(BaseModel):
@@ -19,11 +19,23 @@ class VisionEncoderDatasetCreationConfig(BaseModel):
 
     max_partition_size: int = Field(100_000, description="The max number of items per dataset item.")
 
-    path: str = Field("train-3-%06d.tar", description="The output file path where the dataset will be created")
+    path: str = Field("", description="The output file path where the dataset will be created")
 
-    frequency_map: str | None = Field(None, description="If given, items will be downsampled based on the frequency of their cosine similar neighbours. Doing so allows us to downsample similar frames.")
+    # frequency_map: str | None = Field(None, description="If given, items will be downsampled based on the frequency of their cosine similar neighbours. Doing so allows us to downsample similar frames.")
 
-    subset: Literal["train", "test"] = Field("train", description="Which split of data to create..")
+    depth_masking: VisionEncoderDatasetCreationMaskConfig = VisionEncoderDatasetCreationMaskConfig()
+
+    subset: Literal["train", "test"] = Field("train", description="Which split of data to create.")
+
+    face_detection: bool = Field(True, description="Whether or not to create the faces detection partition.")
+
+    segmentation: bool = Field(True, description="Whether or not to include segmentation masks.")
+
+    face_recognition: bool = Field(True, description="Whether or not to include face recognition sets.")
+
+    object_detection: bool = Field(True, description="Whether or not to include object recognition sets.")
+
+    depth: bool = Field(True, description="Whether or not to include depth sets.")
 
 
 class VisionEncoderDatasetImputerConfig(BaseModel):
