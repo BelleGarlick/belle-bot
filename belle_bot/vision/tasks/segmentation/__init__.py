@@ -1,14 +1,12 @@
 import torch
-from torch.utils.data import DataLoader
 
-from belle_bot.vision.config.vision_encoder_training_config import VisionEncoderTrainingConfig
-from belle_bot.vision.tasks.segmentation.data_loader import load_dataset as segmentation_dataset
-from belle_bot.vision.tasks.utils.data import get_infinite_dataloader
+from .dataloader import extract_decoder_output, to_tensor
 from . import model, loss, train
+from .renderer import render_training_progress
 from ..utils.models import TaskDefinition
 
 
-def get_task_definition(config: VisionEncoderTrainingConfig, device: torch.device):
+def get_task_definition(device: torch.device):
     """
     This function is used to get task definition for training the bounding box
     detection task of the visual cortex
@@ -17,13 +15,13 @@ def get_task_definition(config: VisionEncoderTrainingConfig, device: torch.devic
     :param device: The device being used
     :return: The decoder config
     """
-    mdl = model.VisualCortexSegmentationDecoder(latent_dim=config.model.embedding_size).to(device)
-
-    # Load checkpoint and freeze model
-    if config.model.detection.file_path:
-        mdl.load_state_dict(torch.load(config.model.detection.file_path, map_location=device))
+    mdl = model.VisualCortexSegmentationDecoder(latent_dim=16384).to(device)
 
     return TaskDefinition(
         model=mdl,
-        perform_step=train.perform_step
+        perform_step=train.perform_step,
+        render=render_training_progress,
+        extract_training_data=extract_decoder_output,
+        extract_testing_data=extract_decoder_output,
+        to_tensor=to_tensor
     )

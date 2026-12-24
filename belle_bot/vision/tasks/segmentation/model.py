@@ -58,28 +58,27 @@ class SubPixelUpBlock(nn.Module):
 
 
 class VisualCortexSegmentationDecoder(nn.Module):
-    def __init__(self, img_channels=18, latent_dim=1024):
+    def __init__(self, img_channels=18, latent_dim=16384):
         super().__init__()
 
         self.latent_dim = latent_dim
 
-        self.flatten_dim = 512 * 7 * 7
+        self.flatten_dim = 256 * 7 * 7
 
         self.decoder_input = nn.Linear(latent_dim, self.flatten_dim)
         self.decoder = nn.Sequential(
-            SubPixelUpBlock(512, 512),  # 14x14
-            SubPixelUpBlock(512, 256),  # 28x28
-            SubPixelUpBlock(256, 128),  # 56x56
+            SubPixelUpBlock(256, 256),  # 14x14
+            SubPixelUpBlock(256, 128),  # 28x28
+            SubPixelUpBlock(128, 128),  # 56x56
             SubPixelUpBlock(128, 64),  # 112x112
             SubPixelUpBlock(64, 32),  # 224x224
             SubPixelUpBlock(32, 32),  # 448x448
             nn.Conv2d(32, img_channels, kernel_size=3, padding=1),  # Final output projection
-            nn.Sigmoid()
         )
 
     def decode(self, z):
         h = self.decoder_input(z)
-        h = h.reshape(-1, 512, 7, 7)
+        h = h.reshape(-1, 256, 7, 7)
         return self.decoder(h)
 
     def forward(self, x):

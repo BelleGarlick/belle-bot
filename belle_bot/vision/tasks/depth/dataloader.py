@@ -64,27 +64,3 @@ def extract_decoder_output_train(data):
 
 def extract_decoder_output_eval(data):
     return extract_decoder_output(data, apply_depth_mask=False)
-
-
-def load_dataset(config: VisionEncoderTrainingConfig, device):
-    train_dataset = (
-        wds.WebDataset(config.training_path, resampled=True)
-        .shuffle(10000)
-        .map(extract_decoder_output_train)
-        .batched(config.mini_batch_size, collation_fn=to_tensor)
-    )
-
-    test_dataset = (
-        wds.WebDataset(config.testing_path, resampled=True)
-        .map(extract_decoder_output_eval)
-        .batched(config.mini_batch_size, collation_fn=to_tensor)
-    )
-
-    # Convert to pytorch dataloader
-    pin_memory = device.type != 'mps'
-    train_dataset = get_infinite_dataloader(
-        DataLoader(train_dataset, batch_size=None, pin_memory=pin_memory))
-    test_dataset = get_infinite_dataloader(
-        DataLoader(test_dataset, batch_size=None, pin_memory=pin_memory))
-
-    return train_dataset, test_dataset
