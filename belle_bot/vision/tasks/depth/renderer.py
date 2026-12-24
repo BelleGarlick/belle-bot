@@ -18,13 +18,14 @@ def render_training_progress(
     cm = plt.get_cmap('rainbow')
     def render_depth(d):
         d = d / (np.max(d) + 1e-8)
+        d = d ** 0.5
         return cm(d)[:, :, :3]
 
     with torch.no_grad():
         image_pairs = []
         for b_item in test_dl:
             x_np = b_item['depth_input'].detach().cpu().numpy()
-            depth_detection, depth_encoding, _ = model(
+            depth_detection = model(
                 b_item['depth_input'].to(device),
                 b_item['latents'].to(device)
             )
@@ -34,8 +35,8 @@ def render_training_progress(
 
             for i in range(x_np.shape[0]):
                 pair = np.hstack((
-                    render_depth(x_np[i, 0, :, :]),
-                    render_depth(depth_detection[i, 0, :, :])
+                    x_np[i, 0, :, :],
+                    depth_detection[i, 0, :, :]
                 ))
                 image_pairs.append(pair)
 
@@ -50,7 +51,7 @@ def render_training_progress(
             if row_items:
                 rows.append(np.hstack(row_items))
 
-        grid = np.vstack(rows)
+        grid = render_depth(np.vstack(rows))
 
         plt.figure(figsize=(32, 8 * len(rows)))
         plt.title(f"Reconstructions - Left: RGB, Right: Depth | Top: Input, Bottom: Output")

@@ -16,6 +16,12 @@ class TaskDefinition:
 
     render: Callable[[VisualCortexStepArgs], dict[str, torch.Tensor]] | None
 
+    extract_training_data: Callable
+
+    extract_testing_data: Callable
+
+    to_tensor: Callable
+
 
 @dataclass
 class VisualCortexStepArgs:

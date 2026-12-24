@@ -77,50 +77,34 @@ class VisualCortexDecoder(nn.Module):
     def __init__(self, img_channels=1, latent_dim=512, rgb_latent_dim=16384):
         super().__init__()
 
+        latent = 32
+
         self.latent_dim = latent_dim
         self.encoder = nn.Sequential(
-            DepthwiseSeparableConv(img_channels, 32, stride=2),  # 224x224
-            DepthwiseSeparableConv(32, 64, stride=2),  # 112x112
-            DepthwiseSeparableConv(64, 128, stride=2),  # 56x56
-            DepthwiseSeparableConv(128, 256, stride=2),  # 28x28
-            DepthwiseSeparableConv(256, 512, stride=2),  # 14x14
+            DepthwiseSeparableConv(img_channels, latent, stride=2),  # 256x256
+            DepthwiseSeparableConv(latent, 1, stride=2),  # 128x128
+            # DepthwiseSeparableConv(32, 64, stride=2),  # 64x64
+            # DepthwiseSeparableConv(128, 256, stride=2),  # 28x28
+            # DepthwiseSeparableConv(256, 512, stride=2),  # 14x14
         )
 
-        self.flatten_dim = 512 * 7 * 7
-        self.fc_mu = nn.Linear(self.flatten_dim, latent_dim)
-        self.fc_logvar = nn.Linear(self.flatten_dim, latent_dim)
-
-        self.flatten_dim = 512 * 7 * 7
-
-        self.decoder_input = nn.Linear(latent_dim + rgb_latent_dim, self.flatten_dim)
         self.decoder = nn.Sequential(
-            SubPixelUpBlock(512, 256),  # 14x14
-            SubPixelUpBlock(256, 128),  # 28x28
-            SubPixelUpBlock(128, 64),  # 56x56
-            SubPixelUpBlock(64, 32),  # 112x112
-            SubPixelUpBlock(32, 32),  # 224x224
-            nn.Conv2d(32, img_channels, kernel_size=1, padding=0),  # Final output projection
+            # SubPixelUpBlock(512, 256),  # 14x14
+            # SubPixelUpBlock(256, 128),  # 28x28
+            # SubPixelUpBlock(68, 32),  # 56x56
+            SubPixelUpBlock(5, latent),  # 112x112
+            SubPixelUpBlock(latent, latent),  # 224x224
+            nn.Conv2d(latent, img_channels, kernel_size=1, padding=0),  # Final output projection
         )
 
     def encode(self, x):
-        h = self.encoder(x)
-        h = torch.flatten(h, start_dim=1).contiguous()
-        return self.fc_mu(h), self.fc_logvar(h)
+        return self.encoder(x)
 
     def decode(self, z):
-        h = self.decoder_input(z)
-        h = h.reshape(-1, 512, 7, 7)
-        return self.decoder(h)
+        return self.decoder(z)
 
     def forward(self, x: torch.Tensor, camera_vector: torch.Tensor):
-        mu, logvar = self.encode(x)
-        x = self.reparameterize(mu, logvar)
-        x = torch.concat([x, camera_vector.flatten(1)], dim=1)
-        x = self.decode(x)
+        x = self.encode(x)
+        x = torch.concat([x, camera_vector], dim=1)
 
-        return x, mu, logvar
-
-    def reparameterize(self, mu, logvar):
-        std = torch.exp(0.5 * logvar)
-        eps = torch.randn_like(std)
-        return mu + eps * std
+        return self.decode(x)

@@ -24,7 +24,8 @@ class OptimizedVaeLoss(nn.Module):
         self.gradient_loss = SpatialGradientLoss()
         self.grad_weight = grad_weight
 
-    def forward(self, recon_x, mu, logvar, y):
+    def forward(self, recon_x, y):
+    # def forward(self, recon_x, mu, logvar, y):
         recon_x = recon_x.contiguous()
         y = y.contiguous()
         recon_depth = recon_x
@@ -38,20 +39,20 @@ class OptimizedVaeLoss(nn.Module):
         edge_loss = self.gradient_loss(recon_depth, depth)
 
         # KL Annealing: start at 0, increase to 1
-        logvar_clamped = logvar.clamp(-20, 20)
-        kl_loss = -0.5 * torch.mean(1 + logvar_clamped - mu.pow(2) - logvar_clamped.exp())
+        # logvar_clamped = logvar.clamp(-20, 20)
+        # kl_loss = -0.5 * torch.mean(1 + logvar_clamped - mu.pow(2) - logvar_clamped.exp())
         # kl_beta = percentage_complete * config.kl_annealing
         kl_beta = 0.00001
-        kl_loss = kl_loss * kl_beta
+        # kl_loss = kl_loss * kl_beta
 
         total_loss = (
                 depth_loss
-                + kl_loss
+                # + kl_loss
                 + (self.grad_weight * edge_loss)
         )
 
         return {
             "loss": total_loss,
-            "loss_kl": kl_loss.detach(),
+            # "loss_kl": kl_loss.detach(),
             "loss_depth": depth_loss.detach()
         }

@@ -10,6 +10,8 @@ def perform_step(args: VisualCortexStepArgs):
     latents_x = args.batch['latents'].to(args.device)
     depth_y = args.batch['depth'].to(args.device)
 
-    pred_y, mu, logvar = args.model(depth_x, latents_x)
+    # pred_y, mu, logvar = args.model(depth_x, latents_x)
+    pred_y = args.model(depth_x, latents_x)
 
-    return loss_fn(pred_y, mu, logvar, depth_y)
+    # return loss_fn(pred_y, mu, logvar, depth_y)
+    return loss_fn(pred_y, depth_y)
