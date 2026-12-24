@@ -16,11 +16,12 @@ from belle_bot.vision.config import VisionEncoderTrainingConfig
 DEVICE = torch.device('mps' if torch.backends.mps.is_available() else ('cuda' if torch.cuda.is_available() else 'cpu'))
 
 # todo clean up the old data loaders
-# todo clean up the training perform steps
-# todo add in facial recognition, need to somehow create a seperate dataset of sorts or maybe a new small model entirely seperate to this with its own dataset
-# todo allternatively, we crop the latents at the point it's preserved at and have it learn the embedding direction
+# TODO Make sure each page has it's own dataloader/mutator's/parsers
+# todo play with depth with just convolutional
 # todo perhaps to fit it in with the existing traing method and loop we crop the latents and select all faces in the image to extract the batch
 #  fiting it in with the existing loop shouldn't be tooo hard
+# todo allow for facial recognition by randomly selecting one face per photo and cropping it then resizing it
+# have a dataset for faces pre filtered since the main dataset has so many without
 
 # Dataset setup
 # train_path = str("/run/media/belle/Houston/datasets/vision-encoder/v1/train-{000000..000036}.tar")
@@ -51,8 +52,8 @@ tasks = {
 task = tasks[config.task]
 
 # task.model.load_state_dict(torch.load(f"visual_cortex_v1_{task_name}.pt"))
-# todo have a way to specify which datums are included to speed it up
-training_set, testing_set = dataloader.load_dataset(config, DEVICE)
+
+training_set, testing_set = dataloader.load_dataset(config, task, DEVICE)
 
 optimizer = torch.optim.AdamW(params=task.model.parameters(), weight_decay=0.01)
 
