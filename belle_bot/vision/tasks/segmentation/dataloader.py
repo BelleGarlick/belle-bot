@@ -24,7 +24,7 @@ def extract_decoder_output(data, apply_depth_mask=True):
     # Segmentation mask
     segmentation = np.frombuffer(data['segmentation_mask'], dtype=np.uint8)
     segmentation = segmentation.reshape((480, 640))
-    segmentation = cv2.resize(segmentation, (448, 448), interpolation=cv2.INTER_NEAREST)
+    segmentation = cv2.resize(segmentation, (512, 512), interpolation=cv2.INTER_NEAREST)
     segmentation = np.array(segmentation, dtype=np.int64)
 
     return {

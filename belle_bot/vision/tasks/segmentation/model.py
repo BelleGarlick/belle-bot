@@ -1,30 +1,16 @@
 import torch.nn as nn
 
 
-class UpConvBlock(nn.Module):
-    """Bilinear upsampling followed by standard convolution to eliminate checkerboard artifacts."""
-    def __init__(self, in_channels, out_channels):
-        super().__init__()
-        self.block = nn.Sequential(
-            nn.Upsample(scale_factor=2, mode='bilinear', align_corners=False),
-            nn.Conv2d(in_channels, out_channels, kernel_size=3, padding=1, bias=False),
-            nn.BatchNorm2d(out_channels),
-            nn.SiLU(inplace=True)
-        )
-
-    def forward(self, x):
-        return self.block(x)
-
-
 class ConvBlock(nn.Module):
-    """Standard Convolution Block with Residual Connection to smooth feature maps."""
-    def __init__(self, in_channels, out_channels):
+    """Standard Convolution Block with Residual Connection and dilation support to expand receptive field."""
+    def __init__(self, in_channels, out_channels, dilation: int = 1):
         super().__init__()
+        padding = dilation
         self.conv = nn.Sequential(
-            nn.Conv2d(in_channels, out_channels, kernel_size=3, padding=1, bias=False),
+            nn.Conv2d(in_channels, out_channels, kernel_size=3, padding=padding, dilation=dilation, bias=False),
             nn.BatchNorm2d(out_channels),
             nn.SiLU(inplace=True),
-            nn.Conv2d(out_channels, out_channels, kernel_size=3, padding=1, bias=False),
+            nn.Conv2d(out_channels, out_channels, kernel_size=3, padding=padding, dilation=dilation, bias=False),
             nn.BatchNorm2d(out_channels),
         )
         self.shortcut = nn.Sequential()
@@ -42,44 +28,46 @@ class ConvBlock(nn.Module):
 class SubPixelUpBlock(nn.Module):
     """Sub-pixel convolution upsampling to eliminate checkerboard/screendoor artifacts."""
 
-    def __init__(self, in_channels, out_channels):
+    def __init__(self, in_channels, out_channels, num_blocks: int = 2):
         super().__init__()
         # PixelShuffle reduces channels by factor of 4 while doubling height and width
-        self.conv = nn.Sequential(
-            nn.Conv2d(in_channels, out_channels * 4, kernel_size=3, padding=1, bias=False),
+        layers = [
+            nn.Conv2d(in_channels, out_channels * 4, kernel_size=5, padding=2, bias=False),
             nn.PixelShuffle(2),
             nn.BatchNorm2d(out_channels),
             nn.SiLU(inplace=True),
-            ConvBlock(out_channels, out_channels)
-        )
+        ]
+        for i in range(num_blocks):
+            dilation = 2 ** i if i > 0 else 1
+            layers.append(ConvBlock(out_channels, out_channels, dilation=dilation))
+        self.conv = nn.Sequential(*layers)
 
     def forward(self, x):
         return self.conv(x)
 
 
 class VisualCortexSegmentationDecoder(nn.Module):
-    def __init__(self, img_channels=18, latent_dim=16384):
+    def __init__(self, img_channels=18, latent_dim=64*64*4):
         super().__init__()
 
         self.latent_dim = latent_dim
 
-        self.flatten_dim = 256 * 7 * 7
+        self.flatten_dim = 128 * 7 * 7
 
         self.decoder_input = nn.Linear(latent_dim, self.flatten_dim)
         self.decoder = nn.Sequential(
-            SubPixelUpBlock(256, 256),  # 14x14
-            SubPixelUpBlock(256, 128),  # 28x28
-            SubPixelUpBlock(128, 128),  # 56x56
-            SubPixelUpBlock(128, 64),  # 112x112
-            SubPixelUpBlock(64, 32),  # 224x224
-            SubPixelUpBlock(32, 32),  # 448x448
-            nn.Conv2d(32, img_channels, kernel_size=3, padding=1),  # Final output projection
+            # Receptive field expansion on initial latent features (64x64)
+            ConvBlock(4, 64),
+            ConvBlock(64, 64, dilation=2),
+            # Progressive upsampling stages with residual convolutional blocks
+            SubPixelUpBlock(64, 64, num_blocks=2),  # 64x64 -> 128x128
+            SubPixelUpBlock(64, 32, num_blocks=2),  # 128x128 -> 256x256
+            SubPixelUpBlock(32, 16, num_blocks=2),  # 256x256 -> 512x512
+            # Post-upsampling refinement layers
+            ConvBlock(16, 16),
+            ConvBlock(16, 16, dilation=2),
+            nn.Conv2d(16, img_channels, kernel_size=3, padding=1),  # Final output projection
         )
-
-    def decode(self, z):
-        h = self.decoder_input(z)
-        h = h.reshape(-1, 256, 7, 7)
-        return self.decoder(h)
 
     def forward(self, x):
         return self.decode(x)

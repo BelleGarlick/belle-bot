@@ -15,8 +15,6 @@ from belle_bot.vision.config import VisionEncoderTrainingConfig
 
 DEVICE = torch.device('mps' if torch.backends.mps.is_available() else ('cuda' if torch.cuda.is_available() else 'cpu'))
 
-# todo clean up the old data loaders
-# TODO Make sure each page has it's own dataloader/mutator's/parsers
 # todo play with depth with just convolutional
 # todo perhaps to fit it in with the existing traing method and loop we crop the latents and select all faces in the image to extract the batch
 #  fiting it in with the existing loop shouldn't be tooo hard
@@ -28,17 +26,16 @@ DEVICE = torch.device('mps' if torch.backends.mps.is_available() else ('cuda' if
 # test_path = str("/run/media/belle/Houston/datasets/vision-encoder/v1/test-{000000..000007}.tar")
 
 config = clpy.parse_cli_args(VisionEncoderTrainingConfig(
-    training_path="/Users/belle/Developer/belle-bot/belle_bot/vision/dataset/train-3-000000-imputed.tar",
-    testing_path="/Users/belle/Developer/belle-bot/belle_bot/vision/dataset/train-3-000001-imputed.tar",
+    training_path="/Users/belle/Developer/belle-bot/belle_bot/vision/dataset/segmentation/000000.tar",
+    testing_path="/Users/belle/Developer/belle-bot/belle_bot/vision/dataset/segmentation/000000.tar",
     # testing_path="/Users/belle/Developer/belle-bot/belle_bot/vision/training/distillation-test-{000000..000001}.tar",
     mlflow=MlFlowConfig(enabled=False),
-    eval_every_n_steps=50,
+    eval_every_n_steps=2500,
     # eval_every_n_steps=1000,
     # render_image_every_n_steps=1,
-    max_val_steps=100,
+    max_val_steps=500,
     max_steps=200_000,
-    mini_batch_size=16,
-    task="depth",
+    mini_batch_size=8,
 ))
 
 
@@ -48,6 +45,8 @@ tasks = {
     "object_detection": tasks.bounding_boxes.get_task_definition(DEVICE),
     "face_detection": tasks.face_detection.get_task_definition(DEVICE),
 }
+
+config.task = 'segmentation'
 
 task = tasks[config.task]
 
